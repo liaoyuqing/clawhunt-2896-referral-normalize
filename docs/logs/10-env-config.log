@@ -1,0 +1,10 @@
+env_names=REFERRAL_PROTECTION_DAYS,REFERRAL_PROTECTION_EXTENSION_DAYS,REFERRAL_RULE_VERSION,REFERRAL_PHONE_HMAC_KEY
+protection_days=90
+protection_extension_days=30
+rule_version=rules-2026.12
+suffix_table_version=2026.12.1
+suffix_count=11
+suffixes_ordered=股份有限公司|有限责任公司|集团有限公司|股份公司|有限公司|有限合伙|分公司|集团|控股|实业|公司
+hmac_key_configured=yes
+hmac_key_min_bytes=16
+hmac_key_long_enough=yes

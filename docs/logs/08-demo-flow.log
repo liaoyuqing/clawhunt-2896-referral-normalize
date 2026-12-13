@@ -1,0 +1,13 @@
+rule_version=rules-2026.12
+protection_days=90
+submit: status=submitted company=杭州云杉科技
+submit: phone_hash=hmac-sha256-v1:701363124...
+accept: status=accepted rule_version=rules-2026.12
+accept: protection_until=2027-03-13T02:38:16.680851+00:00
+accept: keys=name,phone,uscc
+duplicate: blocked by IntegrityError
+extend: extended=True
+convert: status=converted crm_lead_id=stub-crm-demo0001
+reject: status=rejected_duplicate reason=duplicate_protection
+reject: active_keys=0
+terminal: invalid_status_transition

@@ -1,0 +1,8 @@
+collected=209
+tests/test_company_name.py 112
+tests/test_crypto.py 7
+tests/test_migration.py 10
+tests/test_models.py 16
+tests/test_phone.py 24
+tests/test_service.py 19
+tests/test_uscc.py 21

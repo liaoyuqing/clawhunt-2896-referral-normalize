@@ -1,0 +1,106 @@
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Generating static SQL
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 20261213_0001, 建立 referral_reports 与 prospect_keys 两张表及部分唯一索引
+$ DATABASE_URL=postgresql+psycopg://referral_app@db.example.internal:5432/referral python -m alembic upgrade head --sql
+BEGIN;
+
+CREATE TABLE alembic_version (
+    version_num VARCHAR(32) NOT NULL, 
+    CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num)
+);
+
+-- Running upgrade  -> 20261213_0001
+
+CREATE TABLE referral_reports (
+    id UUID NOT NULL, 
+    org_id UUID NOT NULL, 
+    site_id UUID, 
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL, 
+    created_by UUID, 
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL, 
+    deleted_at TIMESTAMP WITH TIME ZONE, 
+    reporter_type VARCHAR(16) NOT NULL, 
+    reporter_id UUID NOT NULL, 
+    prospect_company_name VARCHAR(200) NOT NULL, 
+    prospect_uscc VARCHAR(18), 
+    prospect_contact_name VARCHAR(100) NOT NULL, 
+    prospect_contact_phone_enc VARCHAR(512) NOT NULL, 
+    prospect_phone_hash VARCHAR(80) NOT NULL, 
+    intended_product VARCHAR(32) NOT NULL, 
+    notes VARCHAR(500) DEFAULT '' NOT NULL, 
+    reported_at TIMESTAMP WITH TIME ZONE NOT NULL, 
+    status VARCHAR(32) DEFAULT 'submitted' NOT NULL, 
+    reject_reason_code VARCHAR(48), 
+    protection_until TIMESTAMP WITH TIME ZONE, 
+    protection_extended BOOLEAN DEFAULT false NOT NULL, 
+    rule_version VARCHAR(64), 
+    crm_lead_id VARCHAR(64), 
+    PRIMARY KEY (id), 
+    CONSTRAINT ck_referral_reports_reporter_type CHECK (reporter_type IN ('channel', 'referrer')), 
+    CONSTRAINT ck_referral_reports_intended_product CHECK (intended_product IN ('membership', 'office', 'event_partner', 'other')), 
+    CONSTRAINT ck_referral_reports_status CHECK (status IN ('submitted', 'accepted', 'rejected_duplicate', 'rejected_existing_customer', 'rejected_invalid', 'withdrawn', 'expired', 'converted')), 
+    CONSTRAINT ck_referral_reports_reject_reason_code CHECK ((reject_reason_code IS NULL) OR reject_reason_code IN ('duplicate_protection', 'existing_customer', 'invalid_identity', 'invalid_contact', 'outside_scope', 'insufficient_evidence', 'other')), 
+    CONSTRAINT ck_referral_reports_rejected_needs_reason CHECK ((status NOT LIKE 'rejected%') OR (reject_reason_code IS NOT NULL)), 
+    CONSTRAINT ck_referral_reports_notes_length CHECK (length(notes) <= 500)
+);
+
+CREATE INDEX ix_referral_reports_org_id ON referral_reports (org_id);
+
+CREATE INDEX ix_referral_reports_org_status ON referral_reports (org_id, status);
+
+CREATE INDEX ix_referral_reports_org_protection_until ON referral_reports (org_id, protection_until);
+
+CREATE INDEX ix_referral_reports_reported_at ON referral_reports (org_id, reported_at);
+
+CREATE TABLE prospect_keys (
+    id UUID NOT NULL, 
+    org_id UUID NOT NULL, 
+    site_id UUID, 
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL, 
+    created_by UUID, 
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL, 
+    deleted_at TIMESTAMP WITH TIME ZONE, 
+    key_type VARCHAR(16) NOT NULL, 
+    key_value VARCHAR(256) NOT NULL, 
+    report_id UUID NOT NULL, 
+    is_active BOOLEAN DEFAULT true NOT NULL, 
+    PRIMARY KEY (id), 
+    CONSTRAINT ck_prospect_keys_key_type CHECK (key_type IN ('uscc', 'name', 'phone')), 
+    FOREIGN KEY(report_id) REFERENCES referral_reports (id) ON DELETE CASCADE
+);
+
+CREATE INDEX ix_prospect_keys_org_id ON prospect_keys (org_id);
+
+CREATE INDEX ix_prospect_keys_report_id ON prospect_keys (report_id);
+
+CREATE INDEX ix_prospect_keys_org_type ON prospect_keys (org_id, key_type);
+
+CREATE UNIQUE INDEX uq_prospect_keys_active_org_type_value ON prospect_keys (org_id, key_type, key_value) WHERE is_active;
+
+CREATE OR REPLACE FUNCTION referral_reports_immutable_guard()
+RETURNS trigger AS $$
+BEGIN
+  IF NEW.reported_at IS DISTINCT FROM OLD.reported_at THEN
+    RAISE EXCEPTION 
+      'referral_reports.reported_at is immutable after insert'
+      USING ERRCODE = '23514';
+  END IF;
+  IF NEW.rule_version IS DISTINCT FROM OLD.rule_version
+     AND OLD.status <> 'submitted' THEN
+    RAISE EXCEPTION 
+      'referral_reports.rule_version is locked once accepted'
+      USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;;
+
+CREATE TRIGGER trg_referral_reports_immutable
+BEFORE UPDATE ON referral_reports
+FOR EACH ROW EXECUTE FUNCTION referral_reports_immutable_guard();;
+
+INSERT INTO alembic_version (version_num) VALUES ('20261213_0001') RETURNING alembic_version.version_num;
+
+COMMIT;
+

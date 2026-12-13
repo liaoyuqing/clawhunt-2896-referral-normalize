@@ -1,0 +1,7 @@
+{"normalized": "杭州云杉(控股)"}
+{"normalized": "91999999MA0000001N", "check_char": "N"}
+{"code": "invalid_uscc", "message": "校验位不匹配", "detail": "X != N"}
+bad-check-char exit=2
+{"normalized": "19900000001"}
+{"normalized": "19900000001", "hash": "hmac-sha256-v1:69e6079d12c83798c00b0419ac7798141310e777bb63dbba25436917221df916"}
+{"normalized": "19900000001", "hash": "hmac-sha256-v1:69e6079d12c83798c00b0419ac7798141310e777bb63dbba25436917221df916"}
