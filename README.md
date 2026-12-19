@@ -17,7 +17,7 @@
 ```text
 src/referral_normalize/   业务代码（模型、归一化、服务、加密、DDL、命令行）
 migrations/               Alembic 迁移与 env.py
-tests/                    209 条用例与 50 / 6 / 16 条虚构向量
+tests/                    210 条用例与 50 / 6 / 16 条虚构向量
 scripts/                  证据生成脚本（日志、CSV、约束清单、演示流程）
 docs/                     设计说明、需求对照、证据文件
 ```
@@ -35,14 +35,29 @@ cp .env.example .env                            # 仅示例值，生产由部署
 ```bash
 python -m alembic upgrade head        # 建表 + 部分唯一索引 + 不可变字段触发器
 python -m alembic current             # 应输出 20261213_0001 (head)
-python -m alembic downgrade base      # 回滚：先删触发器再删表
+python -m alembic downgrade base      # 回滚：先摘触发器、删函数，再删索引与表
 python -m alembic upgrade head --sql  # 离线渲染静态 SQL，不连库
 ```
+
+默认测试走内存 SQLite；把环境变量 `DATABASE_URL` 设为专用 PostgreSQL 16 测试库的连接串
+（形如 `postgresql+psycopg://用户@主机:端口/专用测试库`，连接串只从环境变量读取，不写入仓库）后，
+`tests/conftest.py` 与 `tests/test_migration.py` 会走真实 PostgreSQL：
+
+```bash
+python -m pytest tests/test_migration.py -v --no-header -p no:randomly -W ignore
+python -m pytest tests/test_models.py::test_duplicate_active_key_is_rejected \
+  tests/test_models.py::test_reported_at_cannot_be_changed_by_sql -v --no-header -p no:randomly -W ignore
+```
+
+`scripts/pg16_evidence.py` 在已设好 `DATABASE_URL` 的专用 PostgreSQL 16 测试库上清理本项目对象，
+实跑 `upgrade head → downgrade base → upgrade head`、直接 SQL 复核 AC3/AC4，并运行迁移与两条模型用例，
+输出 `docs/logs/07-pg16-migrate.log` 与 `docs/logs/08-pg16-ac34.log`；脚本只操作本项目两张表、
+`alembic_version` 与防护触发器函数，并在写日志前隐去连接串、主机与本机路径。
 
 测试与证据：
 
 ```bash
-python -m pytest -v --no-header -p no:randomly
+python -m pytest -v --no-header -p no:randomly -W ignore
 python scripts/export_evidence.py     # docs/checks 下的 CSV 与约束清单
 python scripts/demo_flow.py           # 提交→受理→重复拦截→延长→转化→驳回→终态
 cmd /c scripts\run_all_logs.cmd       # 一次性重跑全部命令并写入 docs/logs
@@ -85,24 +100,30 @@ cmd /c scripts\run_all_logs.cmd       # 一次性重跑全部命令并写入 doc
 | `docs/checks/company-names.csv` | 50 条企业名向量与逐条结果 |
 | `docs/checks/phone-vectors.csv` | 10 条有效 + 6 条无效号码向量 |
 | `docs/checks/constraint-matrix.md` | 两表列、约束、索引清单（模型导出） |
-| `docs/checks/test-inventory.md` | pytest 实采的 209 条用例清单 |
+| `docs/checks/test-inventory.md` | pytest 实采的 210 条用例清单 |
+| `docs/logs/07-pg16-migrate.log` | PostgreSQL 16.16 真实 `upgrade head → downgrade base → upgrade head`、`select version()` 与对象清单 |
+| `docs/logs/08-pg16-ac34.log` | PostgreSQL 16.16 上 AC3 同 key 两条 active 插入被拒、AC4 UPDATE reported_at 被触发器拒绝的直接 SQL 与 pytest 输出 |
+| `docs/logs/09-sqlite-pytest.log` | SQLite 全量 pytest 实跑 210 passed（与 `02-pytest.log` 同步） |
+| `docs/logs/12-pg16-pytest.log` | PostgreSQL 16.16 全量 pytest 实跑 210 passed（242.41s，同一套用例改走真实 PG） |
 | `docs/logs/` | 版本、pytest、迁移升级/回滚/离线 SQL、命令行、演示流程、配置、用例采集的真实输出 |
 
 ## 测试规模
 
 | 文件 | 条数 |
 | --- | --- |
-| tests/test_company_name.py | 112 |
+| tests/test_company_name.py | 113 |
 | tests/test_phone.py | 24 |
 | tests/test_uscc.py | 21 |
 | tests/test_service.py | 19 |
 | tests/test_models.py | 16 |
 | tests/test_migration.py | 10 |
 | tests/test_crypto.py | 7 |
-| 合计 | 209 |
+| 合计 | 210 |
 
 ## 环境
 
-Python 3.11+、SQLAlchemy 2.0、Alembic 1.14、PostgreSQL 16（测试与本地演示可用 SQLite）。
-本仓库的实测报告见 `docs/logs/02-pytest.log`（209 passed）与 `docs/logs/06-alembic-upgrade-sql.log`
-（PostgreSQL 16 方言 DDL）。
+Python 3.11+、SQLAlchemy 2.0、Alembic 1.14、PostgreSQL 16（迁移与约束用例已在 PostgreSQL 16.16 真实实例实跑；
+默认测试与本地演示用 SQLite）。实跑报告见 `docs/logs/02-pytest.log` 与 `docs/logs/09-sqlite-pytest.log`
+（SQLite 210 passed）、`docs/logs/12-pg16-pytest.log`（PostgreSQL 16.16 全量 210 passed）、
+`docs/logs/07-pg16-migrate.log` 与 `docs/logs/08-pg16-ac34.log`（PostgreSQL 16.16 迁移与 AC3/AC4）、
+`docs/logs/06-alembic-upgrade-sql.log`（PostgreSQL 16 方言离线 DDL）。

@@ -1,5 +1,5 @@
-collected=209
-tests/test_company_name.py 112
+collected=210
+tests/test_company_name.py 113
 tests/test_crypto.py 7
 tests/test_migration.py 10
 tests/test_models.py 16

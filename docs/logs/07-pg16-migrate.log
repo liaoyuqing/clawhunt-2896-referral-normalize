@@ -1,0 +1,71 @@
+=== PostgreSQL 16 真实迁移证据（07-pg16-migrate） ===
+采集时间(UTC): 2026-12-19T07:16:01Z
+连接来源: 进程环境变量 DATABASE_URL（日志不回显连接串、主机、凭据）
+说明: 仅清理并操作本项目两张业务表、alembic_version 与 plpgsql 防护函数。
+
+--- 清理本项目既有对象 ---
+$ SQL: DROP TABLE IF EXISTS prospect_keys, referral_reports, alembic_version CASCADE; DROP FUNCTION IF EXISTS referral_reports_immutable_guard() CASCADE;
+
+--- 升级前（干净库） ---
+SELECT version() => PostgreSQL 16.16 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 12.3.0 20230508 (Anolis OS 12.3.0-15), 64-bit
+current_database=a0_2896_r1 current_user=postgres server_version_num=160016
+public tables=(none)
+alembic_version=(empty)
+guard functions=(none)
+referral_reports triggers=(none)
+project indexes=(none)
+
+$ python -m alembic upgrade head
+[exit code: 0]
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 20261213_0001, 建立 referral_reports 与 prospect_keys 两张表及部分唯一索引
+
+--- 第一次 upgrade head 之后 ---
+SELECT version() => PostgreSQL 16.16 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 12.3.0 20230508 (Anolis OS 12.3.0-15), 64-bit
+current_database=a0_2896_r1 current_user=postgres server_version_num=160016
+public tables=alembic_version, prospect_keys, referral_reports
+alembic_version=20261213_0001
+guard functions=referral_reports_immutable_guard
+referral_reports triggers=trg_referral_reports_immutable -> referral_reports_immutable_guard
+project indexes=ix_prospect_keys_org_id, ix_prospect_keys_org_type, ix_prospect_keys_report_id, ix_referral_reports_org_id, ix_referral_reports_org_protection_until, ix_referral_reports_org_status, ix_referral_reports_reported_at, prospect_keys_pkey, referral_reports_pkey, uq_prospect_keys_active_org_type_value
+partial unique index => CREATE UNIQUE INDEX uq_prospect_keys_active_org_type_value ON public.prospect_keys USING btree (org_id, key_type, key_value) WHERE is_active
+
+$ python -m alembic current
+[exit code: 0]
+20261213_0001 (head)
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+
+$ python -m alembic downgrade base
+[exit code: 0]
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running downgrade 20261213_0001 -> , 建立 referral_reports 与 prospect_keys 两张表及部分唯一索引
+
+--- downgrade base 之后 ---
+SELECT version() => PostgreSQL 16.16 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 12.3.0 20230508 (Anolis OS 12.3.0-15), 64-bit
+current_database=a0_2896_r1 current_user=postgres server_version_num=160016
+public tables=alembic_version
+alembic_version=(empty)
+guard functions=(none)
+referral_reports triggers=(none)
+project indexes=(none)
+
+$ python -m alembic upgrade head
+[exit code: 0]
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 20261213_0001, 建立 referral_reports 与 prospect_keys 两张表及部分唯一索引
+
+--- 第二次 upgrade head 之后 ---
+SELECT version() => PostgreSQL 16.16 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 12.3.0 20230508 (Anolis OS 12.3.0-15), 64-bit
+current_database=a0_2896_r1 current_user=postgres server_version_num=160016
+public tables=alembic_version, prospect_keys, referral_reports
+alembic_version=20261213_0001
+guard functions=referral_reports_immutable_guard
+referral_reports triggers=trg_referral_reports_immutable -> referral_reports_immutable_guard
+project indexes=ix_prospect_keys_org_id, ix_prospect_keys_org_type, ix_prospect_keys_report_id, ix_referral_reports_org_id, ix_referral_reports_org_protection_until, ix_referral_reports_org_status, ix_referral_reports_reported_at, prospect_keys_pkey, referral_reports_pkey, uq_prospect_keys_active_org_type_value
+partial unique index => CREATE UNIQUE INDEX uq_prospect_keys_active_org_type_value ON public.prospect_keys USING btree (org_id, key_type, key_value) WHERE is_active
+
+结论: 通过 - upgrade head -> downgrade base -> upgrade head 均 exit 0；降级清空触发器、函数与两张表，再升级后两表、部分唯一索引、触发器与 plpgsql 函数全部恢复。

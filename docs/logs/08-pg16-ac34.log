@@ -1,0 +1,79 @@
+=== PostgreSQL 16 AC3/AC4 真实用例证据（08-pg16-ac34） ===
+采集时间(UTC): 2026-12-19T07:16:20Z
+连接来源: 进程环境变量 DATABASE_URL（日志不回显连接串、主机、凭据）
+说明: 仅清理并操作本项目两张业务表、alembic_version 与 plpgsql 防护函数。
+
+--- 清理本项目既有对象后升级到 head ---
+$ SQL: DROP TABLE IF EXISTS prospect_keys, referral_reports, alembic_version CASCADE; DROP FUNCTION IF EXISTS referral_reports_immutable_guard() CASCADE;
+
+$ python -m alembic upgrade head
+[exit code: 0]
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 20261213_0001, 建立 referral_reports 与 prospect_keys 两张表及部分唯一索引
+
+--- 直接 SQL 复核前（迁移产物） ---
+SELECT version() => PostgreSQL 16.16 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 12.3.0 20230508 (Anolis OS 12.3.0-15), 64-bit
+current_database=a0_2896_r1 current_user=postgres server_version_num=160016
+public tables=alembic_version, prospect_keys, referral_reports
+alembic_version=20261213_0001
+guard functions=referral_reports_immutable_guard
+referral_reports triggers=trg_referral_reports_immutable -> referral_reports_immutable_guard
+project indexes=ix_prospect_keys_org_id, ix_prospect_keys_org_type, ix_prospect_keys_report_id, ix_referral_reports_org_id, ix_referral_reports_org_protection_until, ix_referral_reports_org_status, ix_referral_reports_reported_at, prospect_keys_pkey, referral_reports_pkey, uq_prospect_keys_active_org_type_value
+partial unique index => CREATE UNIQUE INDEX uq_prospect_keys_active_org_type_value ON public.prospect_keys USING btree (org_id, key_type, key_value) WHERE is_active
+
+========== AC3：同一 org 同一 key 两条 is_active=true 记录，第二条必须插入失败 ==========
+
+$ SQL: INSERT INTO referral_reports (id, org_id, created_at, updated_at, reporter_type, reporter_id, prospect_company_name, prospect_contact_name, prospect_contact_phone_enc, prospect_phone_hash, intended_product, reported_at) VALUES (:id, :org, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'channel', :reporter, :company, :contact, :phone_enc, :phone_hash, 'membership', CURRENT_TIMESTAMP)
+  params: id=52d0c6a1-0003-4f3e-9b7a-289600000003, org=52d0c6a1-0001-4f3e-9b7a-289600000001, reporter=52d0c6a1-0002-4f3e-9b7a-289600000002, company=杭州云杉科技, contact=联系人甲, phone_enc=enc-token-demo, phone_hash=hmac-sha256-v1:0000000000000000000000000000000000000000000000000000000000000000
+INSERT referral_reports 52d0c6a1-0003-4f3e-9b7a-289600000003: ok (rowcount=1)
+
+$ SQL: INSERT INTO referral_reports (id, org_id, created_at, updated_at, reporter_type, reporter_id, prospect_company_name, prospect_contact_name, prospect_contact_phone_enc, prospect_phone_hash, intended_product, reported_at) VALUES (:id, :org, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'channel', :reporter, :company, :contact, :phone_enc, :phone_hash, 'membership', CURRENT_TIMESTAMP)
+  params: id=52d0c6a1-0004-4f3e-9b7a-289600000004, org=52d0c6a1-0001-4f3e-9b7a-289600000001, reporter=52d0c6a1-0002-4f3e-9b7a-289600000002, company=杭州云杉科技, contact=联系人乙, phone_enc=enc-token-demo, phone_hash=hmac-sha256-v1:0000000000000000000000000000000000000000000000000000000000000000
+INSERT referral_reports 52d0c6a1-0004-4f3e-9b7a-289600000004: ok (rowcount=1)
+
+$ SQL: INSERT INTO referral_reports (id, org_id, created_at, updated_at, reporter_type, reporter_id, prospect_company_name, prospect_contact_name, prospect_contact_phone_enc, prospect_phone_hash, intended_product, reported_at) VALUES (:id, :org, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'channel', :reporter, :company, :contact, :phone_enc, :phone_hash, 'membership', CURRENT_TIMESTAMP)
+  params: id=52d0c6a1-0005-4f3e-9b7a-289600000005, org=52d0c6a1-0001-4f3e-9b7a-289600000001, reporter=52d0c6a1-0002-4f3e-9b7a-289600000002, company=宁波青禾科技, contact=联系人丙, phone_enc=enc-token-demo, phone_hash=hmac-sha256-v1:0000000000000000000000000000000000000000000000000000000000000000
+INSERT referral_reports 52d0c6a1-0005-4f3e-9b7a-289600000005: ok (rowcount=1)
+
+$ SQL: INSERT INTO prospect_keys (id, org_id, created_at, updated_at, key_type, key_value, report_id, is_active) VALUES (:id, :org, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'name', :value, :report_id, TRUE)
+  params: id=52d0c6a1-0006-4f3e-9b7a-289600000006, org=52d0c6a1-0001-4f3e-9b7a-289600000001, value=杭州云杉科技, report_id=52d0c6a1-0003-4f3e-9b7a-289600000003
+INSERT 第一条 active key 52d0c6a1-0006-4f3e-9b7a-289600000006: ok (rowcount=1)
+
+$ SQL: INSERT INTO prospect_keys (id, org_id, created_at, updated_at, key_type, key_value, report_id, is_active) VALUES (:id, :org, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'name', :value, :report_id, TRUE)
+  params: id=52d0c6a1-0007-4f3e-9b7a-289600000007, org=52d0c6a1-0001-4f3e-9b7a-289600000001, value=杭州云杉科技, report_id=52d0c6a1-0004-4f3e-9b7a-289600000004
+INSERT 第二条 active key 52d0c6a1-0007-4f3e-9b7a-289600000007（应失败）: rejected
+  error_type=IntegrityError orig_type=UniqueViolation sqlstate=23505 constraint=uq_prospect_keys_active_org_type_value
+  message=duplicate key value violates unique constraint "uq_prospect_keys_active_org_type_value" | DETAIL:  Key (org_id, key_type, key_value)=(52d0c6a1-0001-4f3e-9b7a-289600000001, name, 杭州云杉科技) already exists.
+
+========== AC4：UPDATE referral_reports.reported_at 必须被 plpgsql 触发器拒绝 ==========
+
+$ SQL: UPDATE referral_reports SET reported_at = reported_at + interval '1 day' WHERE id = :id
+  params: id=52d0c6a1-0003-4f3e-9b7a-289600000003
+UPDATE reported_at（应失败）: rejected
+  error_type=IntegrityError orig_type=CheckViolation sqlstate=23514 constraint=None
+  message=referral_reports.reported_at is immutable after insert | CONTEXT:  PL/pgSQL function referral_reports_immutable_guard() line 4 at RAISE
+
+========== pytest：真实 PostgreSQL 下运行迁移用例与 AC3/AC4 两条模型用例 ==========
+
+$ python -m pytest tests/test_migration.py tests/test_models.py::test_duplicate_active_key_is_rejected tests/test_models.py::test_reported_at_cannot_be_changed_by_sql -v --no-header -p no:randomly -W ignore
+[exit code: 0]
+============================= test session starts =============================
+collecting ... collected 12 items
+
+tests/test_migration.py::test_column_names_and_nullability_match_models PASSED [  8%]
+tests/test_migration.py::test_server_side_defaults_match_models PASSED   [ 16%]
+tests/test_migration.py::test_indexes_match_models PASSED                [ 25%]
+tests/test_migration.py::test_create_all_and_migration_agree_on_constraints PASSED [ 33%]
+tests/test_migration.py::test_partial_unique_index_keeps_where_clause PASSED [ 41%]
+tests/test_migration.py::test_partial_unique_index_only_covers_active_rows PASSED [ 50%]
+tests/test_migration.py::test_migration_declares_every_enum_literal PASSED [ 58%]
+tests/test_migration.py::test_migration_creates_guard_triggers PASSED    [ 66%]
+tests/test_migration.py::test_migration_guards_reported_at_immutable PASSED [ 75%]
+tests/test_migration.py::test_downgrade_removes_both_tables PASSED       [ 83%]
+tests/test_models.py::test_duplicate_active_key_is_rejected PASSED       [ 91%]
+tests/test_models.py::test_reported_at_cannot_be_changed_by_sql PASSED   [100%]
+
+======================== 12 passed in 80.11s (0:01:20) ========================
+
+结论: 通过 - 直接 SQL 与 pytest 双重验证：同 org 同 key 第二条 is_active=true 插入被部分唯一索引 uq_prospect_keys_active_org_type_value 拒绝（SQLSTATE 23505）；UPDATE reported_at 被触发器函数 referral_reports_immutable_guard 拒绝（SQLSTATE 23514）；PostgreSQL server_version_num=160016。

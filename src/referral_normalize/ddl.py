@@ -48,6 +48,9 @@ BEGIN
 END;
 """
 
+POSTGRES_DROP_TRIGGER = (
+    "DROP TRIGGER IF EXISTS trg_referral_reports_immutable ON referral_reports;"
+)
 POSTGRES_DROP_FUNCTION = "DROP FUNCTION IF EXISTS referral_reports_immutable_guard();"
 SQLITE_DROP_TRIGGERS = (
     "DROP TRIGGER IF EXISTS trg_referral_reports_reported_at_immutable;",
@@ -67,7 +70,8 @@ def guard_statements(dialect: str) -> tuple[str, ...]:
 def drop_guard_statements(dialect: str) -> tuple[str, ...]:
     """返回卸载防护的语句序列（降级与测试清理用）。"""
     if dialect == "postgresql":
-        return (POSTGRES_DROP_FUNCTION,)
+        # PostgreSQL 的触发器依赖触发器函数：先摘触发器再删函数，否则降级会被依赖拦住。
+        return (POSTGRES_DROP_TRIGGER, POSTGRES_DROP_FUNCTION)
     if dialect == "sqlite":
         return SQLITE_DROP_TRIGGERS
     return ()

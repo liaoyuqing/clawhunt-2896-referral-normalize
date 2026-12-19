@@ -12,7 +12,9 @@ if not exist docs\logs mkdir docs\logs
 if not exist var mkdir var
 
 call :step "01-python-version" "python --version"
-call :step "02-pytest" "python -m pytest -v --no-header -p no:randomly"
+call :step "02-pytest" "python -m pytest -v --no-header -p no:randomly -W ignore"
+copy /Y docs\logs\02-pytest.log docs\logs\09-sqlite-pytest.log >nul
+if errorlevel 1 exit /b 1
 call :step "11-collect-tests" "python scripts\collect_tests.py"
 call :step "10-env-config" "python scripts\show_env_config.py"
 call :step "03-alembic-upgrade-sqlite" "python -m alembic upgrade head"

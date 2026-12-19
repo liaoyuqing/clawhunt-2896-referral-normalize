@@ -24,8 +24,12 @@ CREATE UNIQUE INDEX uq_prospect_keys_active_org_type_value
 ```
 
 该 SQL 由 `alembic upgrade head --sql` 离线渲染 PostgreSQL 16 方言得到（见
-`docs/logs/06-alembic-upgrade-sql.log`）。同一谓词也在模型 `Index(... postgresql_where=text("is_active")
-sqlite_where=text("is_active"))` 上声明，所以 `create_all`（测试入口）与迁移（生产入口）产出一致。
+`docs/logs/06-alembic-upgrade-sql.log`），并在真实 PostgreSQL 16.16 实例上经 Alembic 在线迁移创建；
+`pg_indexes.indexdef` 实测包含 `WHERE is_active`（见 `docs/logs/07-pg16-migrate.log`）。同一谓词也在模型
+`Index(... postgresql_where=text("is_active") sqlite_where=text("is_active"))` 上声明，所以 `create_all`
+（测试入口）与迁移（生产入口）产出一致。PostgreSQL 上尝试插入同 org 同 key_type 同 key_value 的第二条
+`is_active=true` 记录，被 `uq_prospect_keys_active_org_type_value` 以 SQLSTATE 23505 拒绝（见
+`docs/logs/08-pg16-ac34.log`）；降级时先摘触发器再删函数，避免触发器对函数的依赖阻塞回滚。
 
 ## 3. 不可变字段的三层防护
 
@@ -34,7 +38,10 @@ sqlite_where=text("is_active"))` 上声明，所以 `create_all`（测试入口�
    `ImmutableFieldError`，受理后改 rule_version 抛 `RuleVersionLockedError`，非法状态流转抛
    `InvalidStatusTransitionError`；
 3. 数据库层：PostgreSQL 用 `referral_reports_immutable_guard()` 触发器（ERRCODE 23514），SQLite 用两个
-   `BEFORE UPDATE OF ...` 触发器，DDL 在 `ddl.py` 里只有一份，迁移与测试共用。
+   `BEFORE UPDATE OF ...` 触发器，DDL 在 `ddl.py` 里只有一份，迁移与测试共用。PostgreSQL 16.16 实测：
+   `trg_referral_reports_immutable` 绑定 `referral_reports_immutable_guard`，UPDATE `reported_at` 被拒并
+   返回 `referral_reports.reported_at is immutable after insert`（SQLSTATE 23514，见
+   `docs/logs/08-pg16-ac34.log`）；降级顺序为 DROP TRIGGER → DROP FUNCTION → DROP INDEX → DROP TABLE。
 
 状态机在 `enums.STATUS_TRANSITIONS` 中集中定义：submitted 可去 accepted / 三种 rejected / withdrawn /
 expired；accepted 可去 converted / withdrawn / expired，也可在复核发现重复或存量客户时回退驳回；

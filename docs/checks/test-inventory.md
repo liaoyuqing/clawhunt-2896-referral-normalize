@@ -1,10 +1,10 @@
 # 用例清单（pytest --collect-only 实采）
 
-合计：**209** 条
+合计：**210** 条
 
 | 文件 | 条数 |
 | --- | --- |
-| tests/test_company_name.py | 112 |
+| tests/test_company_name.py | 113 |
 | tests/test_crypto.py | 7 |
 | tests/test_migration.py | 10 |
 | tests/test_models.py | 16 |
@@ -126,6 +126,7 @@
 - test_default_suffix_table_covers_required_suffixes
 - test_strip_round_limit_is_respected
 - test_brackets_are_unified_across_widths
+- test_brackets_example_pair_are_equivalent
 
 ## tests/test_crypto.py
 

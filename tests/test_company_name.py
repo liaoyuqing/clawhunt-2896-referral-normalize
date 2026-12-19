@@ -73,3 +73,14 @@ def test_brackets_are_unified_across_widths():
         "云杉[杭州]有限公司",
     ]
     assert {normalize_company_name(item) for item in variants} == {"云杉(杭州)"}
+
+
+def test_brackets_example_pair_are_equivalent():
+    """AC1 原文括号用例：全角括号与半角括号（末尾带一个空格）归一化结果相同。"""
+    fullwidth = "示例科技（甲）有限公司"
+    halfwidth_with_trailing_space = "示例科技(甲)有限公司 "
+    assert normalize_company_name(fullwidth) == "示例科技(甲)"
+    assert normalize_company_name(halfwidth_with_trailing_space) == "示例科技(甲)"
+    assert normalize_company_name(fullwidth) == normalize_company_name(
+        halfwidth_with_trailing_space
+    )

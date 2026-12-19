@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DataError, IntegrityError
 
 from referral_normalize.db import utcnow
 from referral_normalize.errors import (
@@ -40,20 +40,49 @@ def _report(**overrides) -> ReferralReport:
 
 def test_partial_unique_index_is_declared(engine):
     with engine.connect() as connection:
-        row = connection.execute(
-            text(
-                "SELECT sql FROM sqlite_master WHERE type = 'index' "
-                "AND name = 'uq_prospect_keys_active_org_type_value'"
-            )
-        ).first()
-    assert row is not None, "部分唯一索引不存在"
-    sql = row[0].lower()
+        if engine.dialect.name == "postgresql":
+            sql = connection.execute(
+                text(
+                    "SELECT indexdef FROM pg_indexes WHERE schemaname = current_schema() "
+                    "AND indexname = 'uq_prospect_keys_active_org_type_value'"
+                )
+            ).scalar_one_or_none()
+        else:
+            sql = connection.execute(
+                text(
+                    "SELECT sql FROM sqlite_master WHERE type = 'index' "
+                    "AND name = 'uq_prospect_keys_active_org_type_value'"
+                )
+            ).scalar_one_or_none()
+    assert sql is not None, "部分唯一索引不存在"
+    sql = sql.lower()
     assert "unique" in sql
     assert "where is_active" in sql
 
 
 def test_immutability_triggers_are_installed(engine):
     with engine.connect() as connection:
+        if engine.dialect.name == "postgresql":
+            names = set(
+                connection.execute(
+                    text(
+                        "SELECT tgname FROM pg_trigger WHERE NOT tgisinternal "
+                        "AND tgrelid = 'referral_reports'::regclass"
+                    )
+                ).scalars()
+            )
+            functions = set(
+                connection.execute(
+                    text(
+                        "SELECT p.proname FROM pg_trigger t JOIN pg_proc p "
+                        "ON p.oid = t.tgfoid WHERE NOT t.tgisinternal "
+                        "AND t.tgrelid = 'referral_reports'::regclass"
+                    )
+                ).scalars()
+            )
+            assert functions == {"referral_reports_immutable_guard"}
+            assert names == {"trg_referral_reports_immutable"}
+            return
         names = {
             row[0]
             for row in connection.execute(
@@ -133,11 +162,12 @@ def test_reported_at_cannot_be_changed_by_orm(session, service):
 def test_reported_at_cannot_be_changed_by_sql(session, engine, service):
     report = support.submit(service)
     session.commit()
+    report_id = report.id.hex if engine.dialect.name == "sqlite" else str(report.id)
     with pytest.raises(IntegrityError):
         with engine.begin() as connection:
             connection.execute(
                 text("UPDATE referral_reports SET reported_at = :ts WHERE id = :id"),
-                {"ts": "2027-01-01 00:00:00.000000", "id": report.id.hex},
+                {"ts": "2027-01-01 00:00:00.000000", "id": report_id},
             )
 
 
@@ -154,11 +184,12 @@ def test_rule_version_cannot_be_changed_by_sql_after_accept(session, engine, ser
     report = support.submit(service)
     service.accept(report)
     session.commit()
+    report_id = report.id.hex if engine.dialect.name == "sqlite" else str(report.id)
     with pytest.raises(IntegrityError):
         with engine.begin() as connection:
             connection.execute(
                 text("UPDATE referral_reports SET rule_version = :v WHERE id = :id"),
-                {"v": "rules-2027.01", "id": report.id.hex},
+                {"v": "rules-2027.01", "id": report_id},
             )
 
 
@@ -172,7 +203,8 @@ def test_illegal_status_transition_is_blocked(session, service):
 
 def test_notes_length_is_enforced(session):
     session.add(_report(notes="字" * 501))
-    with pytest.raises(IntegrityError):
+    # PostgreSQL 的 VARCHAR(500) 在 CHECK 之前先拒绝超长值（DataError），SQLite 走到 CHECK。
+    with pytest.raises((IntegrityError, DataError)):
         session.flush()
     session.rollback()
 
